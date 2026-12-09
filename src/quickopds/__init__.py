@@ -2,11 +2,11 @@ import argparse
 import os
 import xml.etree.ElementTree as ET
 
+from importlib.resources.abc import Traversable
 from datetime import datetime, UTC
 from html.parser import HTMLParser
 from importlib import resources
 from lxml import etree
-from lxml.etree import Element, ElementTree
 from pathlib import Path
 from pypdf import PdfReader
 from urllib.parse import quote, urlparse
@@ -91,11 +91,11 @@ FORMATS[".jpeg"] = FORMATS[".jpg"]
 FORMATS[""] = {"type": "unknown"}
 
 
-def dict_to_xml(d: dict) -> Element:
+def dict_to_xml(d: dict) -> etree.Element:
     """Convert the dict we built up into the final xml document."""
     nsmap = d[NAMESPACE] if NAMESPACE in d else {}
     attribs = {k: str(v) for k, v in d.items() if k not in [NAME, CHILDREN, NAMESPACE]}
-    element = Element(d[NAME], attrib=attribs, nsmap=nsmap)
+    element = etree.Element(d[NAME], attrib=attribs, nsmap=nsmap)
     if CHILDREN in d:
         for child in d[CHILDREN]:
             if type(child) is dict:
@@ -106,13 +106,13 @@ def dict_to_xml(d: dict) -> Element:
     return element
 
 
-def force_trailing_slash(path: str):
+def force_trailing_slash(path: str) -> str:
     if not path.endswith("/"):
         return path + "/"
     return path
 
 
-def text_item(name, text):
+def text_item(name: str, text: str) -> dict:
     """Make an xml entity with text contents and no attributes."""
     return {
         NAME: name,
@@ -120,7 +120,7 @@ def text_item(name, text):
     }
 
 
-def timestamp_now():
+def timestamp_now() -> str:
     """Get the UTC ISO-8601 timestamp for the current time."""
     return (
         datetime.now(UTC)
@@ -130,7 +130,7 @@ def timestamp_now():
     )
 
 
-def timestamp(f):
+def timestamp(f: Path) -> str:
     """Get the UTC ISO-8601 timestamp for the given path's last update time."""
     return (
         datetime.fromtimestamp(f.stat().st_mtime, UTC)
@@ -142,11 +142,11 @@ def timestamp(f):
 class HTMLFilter(HTMLParser):
     text = ""
 
-    def handle_data(self, data):
+    def handle_data(self, data: str) -> None:
         self.text += data
 
 
-def filter_html(text):
+def filter_html(text: str) -> str:
     """Given a string, attempt to sensibly remove html formatting and return plain text."""
     if "<" in text or "&lt;" in text:
         f = HTMLFilter()
@@ -155,10 +155,13 @@ def filter_html(text):
     return text
 
 
-def get_pdf_metadata(path):
+def get_pdf_metadata(path: Path) -> dict:
     """Get appropriate metadata from the pdf at the given filepath."""
     reader = PdfReader(path)
     info = reader.metadata
+
+    if info is None:
+        return {}
 
     meta = dict()
     for key, tag in [("/Author", "author"), ("/Title", "title")]:
@@ -168,7 +171,7 @@ def get_pdf_metadata(path):
     return meta
 
 
-def get_epub_metadata(path):
+def get_epub_metadata(path: Path) -> dict:
     """Get appropriate metadata from the epub at the given filepath."""
     meta = dict()
 
@@ -178,10 +181,15 @@ def get_epub_metadata(path):
         rootfile = container.find(
             ".//{urn:oasis:names:tc:opendocument:xmlns:container}rootfile"
         )
+        assert rootfile is not None
         opf_path = rootfile.get("full-path")
 
         # Parse the opf file
-        opf = ET.fromstring(z.read(opf_path))
+        assert opf_path is not None
+        opf_text = z.read(opf_path)
+
+        assert opf_text is not None
+        opf = ET.fromstring(opf_text)
 
         # OPF uses namespaces, so define them
         NS = {
@@ -202,7 +210,7 @@ def get_epub_metadata(path):
     return meta
 
 
-def make_tree(directory: Path, url: str, feed_title: str, feed_author: str):
+def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> dict:
     """Look through the given directory and return a dict representing an opds feed for its contents."""
 
     # Normalise url
@@ -303,9 +311,9 @@ def make_tree(directory: Path, url: str, feed_title: str, feed_author: str):
     }
 
 
-def generate_xml(tree: dict, outfile: Path):
+def generate_xml(tree: dict, outfile: Path) -> None:
     root = dict_to_xml(tree)
-    tree = ElementTree(root)
+    tree = etree.ElementTree(root)
 
     # <?xml-stylesheet type="text/xsl" href="style.xsl"?>
     xslt_line = etree.ProcessingInstruction(
@@ -317,23 +325,20 @@ def generate_xml(tree: dict, outfile: Path):
     print("Wrote file to", outfile)
 
 
-def copy_file(source, target):
-    with open(source, "r") as f:
-        content = f.read()
-
-    with open(target, "w") as f:
-        f.write(content)
-        print("Wrote file to", target)
+def copy_file(source: Traversable, target: Path) -> None:
+    content = source.read_bytes()
+    target.write_bytes(content)
+    print("Wrote file to", target)
 
 
-def test_xsl(directory: str):
+def test_xsl(directory: Path) -> str:
     # Find files
-    feed_path = directory + FEED_FILENAME
-    xsl_path = directory + STYLE_FILENAME
+    feed_path = directory.joinpath(FEED_FILENAME)
+    xsl_path = directory.joinpath(STYLE_FILENAME)
 
     # Parse files
     xml = etree.parse(feed_path)
-    xsl = etree.parse(STYLE_FILENAME)
+    xsl = etree.parse(xsl_path)
 
     # Construct html form
     transform = etree.XSLT(xsl)
@@ -341,7 +346,7 @@ def test_xsl(directory: str):
     return str(result)
 
 
-def main():
+def main() -> None:
     # Handle arguments
     parser = argparse.ArgumentParser(
         prog="quickopds",
@@ -373,13 +378,13 @@ def main():
     args = parser.parse_args()
 
     # Normalise paths
-    directory_path = args.directory
+    directory_path = Path(args.directory)
     directory_url = args.url
     feed_title = args.title
     feed_author = args.author
 
     # Compute path to feed file
-    feed_path = directory_path + FEED_FILENAME
+    feed_path = directory_path.joinpath(FEED_FILENAME)
 
     # Create feed file
     tree_dict = make_tree(Path(directory_path), directory_url, feed_title, feed_author)
@@ -387,7 +392,7 @@ def main():
 
     # Copy xsl style file
     style_file = resources.files("quickopds").joinpath(STYLE_FILENAME)
-    copy_file(style_file, directory_path + STYLE_FILENAME)
+    copy_file(style_file, directory_path.joinpath(STYLE_FILENAME))
 
     # Test xsl transformation
     html = test_xsl(directory_path)
