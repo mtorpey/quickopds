@@ -1,6 +1,7 @@
 import argparse
 import io
 import os
+import logging
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -13,6 +14,8 @@ from zipfile import ZipFile
 from pypdf import PdfReader
 
 from .classes import Entry, Feed, Link
+
+logger = logging.getLogger(__name__)
 
 # Filename constants
 FEED_FILENAME = "index.xml"
@@ -200,7 +203,7 @@ def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> F
 
             # Skip if not a recognised file
             if ending == "":
-                print("Ignored file", f.name)
+                logger.info("Ignored file %s", f.name)
                 continue
 
             # New book? Add an entry
@@ -259,13 +262,13 @@ def generate_xml(feed: Feed, outfile: Path) -> None:
     lines.insert(1, xslt_line)
     with outfile.open("w") as f:
         f.write("\n".join(lines))
-    print("Wrote file to", outfile)
+    logger.info("Wrote file to %s", outfile)
 
 
 def copy_file(source: Traversable, target: Path) -> None:
     content = source.read_bytes()
     target.write_bytes(content)
-    print("Wrote file to", target)
+    logger.info("Wrote file to %s", target)
 
 
 def main() -> None:
