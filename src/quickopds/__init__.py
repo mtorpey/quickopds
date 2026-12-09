@@ -2,17 +2,17 @@ import argparse
 import io
 import os
 import xml.etree.ElementTree as ET
-
-from importlib.resources.abc import Traversable
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from html.parser import HTMLParser
 from importlib import resources
+from importlib.resources.abc import Traversable
 from pathlib import Path
-from pypdf import PdfReader
 from urllib.parse import quote, urlparse
 from zipfile import ZipFile
 
-from .classes import Feed, Entry, Link
+from pypdf import PdfReader
+
+from .classes import Entry, Feed, Link
 
 # Filename constants
 FEED_FILENAME = "index.xml"
@@ -182,7 +182,6 @@ def get_epub_metadata(path: Path) -> dict[str, str]:
 
 def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> Feed:
     """Look through the given directory and return a dict representing an opds feed for its contents."""
-
     # Normalise url
     url = force_trailing_slash(url)
 
@@ -232,7 +231,7 @@ def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> F
                 entry.content = filter_html(meta["content"])
 
     # Add metadata for the whole feed
-    feed = Feed(
+    return Feed(
         feed_id=url + FEED_FILENAME,
         updated=timestamp_now(),
         title=feed_title,
@@ -240,7 +239,6 @@ def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> F
         url=url,
         entries=list(entries.values()),
     )
-    return feed
 
 
 def generate_xml(feed: Feed, outfile: Path) -> None:
@@ -317,6 +315,7 @@ def main() -> None:
     # Copy xsl style file
     style_file = resources.files("quickopds").joinpath(STYLE_FILENAME)
     copy_file(style_file, directory_path.joinpath(STYLE_FILENAME))
+
 
 if __name__ == "__main__":
     main()

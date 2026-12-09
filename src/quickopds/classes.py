@@ -1,10 +1,12 @@
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from urllib.parse import quote
+
 
 def timestamp(time: datetime) -> str:
     return time.isoformat().replace("+00:00", "Z")
+
 
 @dataclass
 class Link:
@@ -12,8 +14,7 @@ class Link:
     attributes: dict[str, str]
 
     def to_xml_element(self) -> ET.Element:
-        element = ET.Element("link", {"href": self.href} | self.attributes)
-        return element
+        return ET.Element("link", {"href": self.href} | self.attributes)
 
 
 class Entry:
@@ -53,8 +54,6 @@ class Feed:
     author_names: list[str]
     url: str
     entries: list[Entry]
-    #NAME: "{http://www.w3.org/2005/Atom}feed",
-    #{NAME: "link", "rel": "self", "type": "application/atom+xml", "href": url},
 
     def to_xml_element(self) -> ET.Element:
         element = ET.Element("{http://www.w3.org/2005/Atom}feed")
@@ -63,7 +62,11 @@ class Feed:
         ET.SubElement(element, "updated").text = timestamp(self.updated)
         for name in self.author_names:
             ET.SubElement(ET.SubElement(element, "author"), "name").text = name
-        ET.SubElement(element, "link", attrib={"rel": "self", "type": "application/atom+xml", "href": self.url})
+        ET.SubElement(
+            element,
+            "link",
+            attrib={"rel": "self", "type": "application/atom+xml", "href": self.url},
+        )
         for entry in self.entries:
             element.append(entry.to_xml_element())
         return element
