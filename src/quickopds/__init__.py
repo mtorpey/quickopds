@@ -12,6 +12,8 @@ from pypdf import PdfReader
 from urllib.parse import quote, urlparse
 from zipfile import ZipFile
 
+from .classes import Feed, Entry, Link
+
 # Filename constants
 FEED_FILENAME = "index.xml"
 STYLE_FILENAME = "style.xsl"
@@ -91,51 +93,20 @@ FORMATS[".jpeg"] = FORMATS[".jpg"]
 FORMATS[""] = {"type": "unknown"}
 
 
-def dict_to_xml(d: dict) -> ET.Element:
-    """Convert the dict we built up into the final xml document."""
-    attribs = {k: str(v) for k, v in d.items() if k not in [NAME, CHILDREN, NAMESPACE]}
-    element = ET.Element(d[NAME], attrib=attribs)
-    if CHILDREN in d:
-        for child in d[CHILDREN]:
-            if type(child) is dict:
-                element.append(dict_to_xml(child))
-            else:
-                assert type(child) is str
-                element.text = child
-    return element
-
-
 def force_trailing_slash(path: str) -> str:
     if not path.endswith("/"):
         return path + "/"
     return path
 
 
-def text_item(name: str, text: str) -> dict:
-    """Make an xml entity with text contents and no attributes."""
-    return {
-        NAME: name,
-        CHILDREN: [text],
-    }
-
-
-def timestamp_now() -> str:
+def timestamp_now() -> datetime:
     """Get the UTC ISO-8601 timestamp for the current time."""
-    return (
-        datetime.now(UTC)
-        .replace(microsecond=0)  # floor to nearest second
-        .isoformat()
-        .replace("+00:00", "Z")
-    )
+    return datetime.now(UTC).replace(microsecond=0)
 
 
-def timestamp(f: Path) -> str:
+def timestamp(f: Path) -> datetime:
     """Get the UTC ISO-8601 timestamp for the given path's last update time."""
-    return (
-        datetime.fromtimestamp(f.stat().st_mtime, UTC)
-        .isoformat()
-        .replace("+00:00", "Z")
-    )
+    return datetime.fromtimestamp(f.stat().st_mtime, UTC)
 
 
 class HTMLFilter(HTMLParser):
@@ -154,7 +125,7 @@ def filter_html(text: str) -> str:
     return text
 
 
-def get_pdf_metadata(path: Path) -> dict:
+def get_pdf_metadata(path: Path) -> dict[str, str]:
     """Get appropriate metadata from the pdf at the given filepath."""
     reader = PdfReader(path)
     info = reader.metadata
@@ -162,17 +133,17 @@ def get_pdf_metadata(path: Path) -> dict:
     if info is None:
         return {}
 
-    meta = dict()
+    meta = {}
     for key, tag in [("/Author", "author"), ("/Title", "title")]:
-        if key in info.keys():
+        if key in info:
             meta[tag] = str(info[key])
 
     return meta
 
 
-def get_epub_metadata(path: Path) -> dict:
+def get_epub_metadata(path: Path) -> dict[str, str]:
     """Get appropriate metadata from the epub at the given filepath."""
-    meta = dict()
+    meta = {}
 
     with ZipFile(path, "r") as z:
         # Find the opf path
@@ -209,18 +180,14 @@ def get_epub_metadata(path: Path) -> dict:
     return meta
 
 
-def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> dict:
+def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> Feed:
     """Look through the given directory and return a dict representing an opds feed for its contents."""
 
     # Normalise url
     url = force_trailing_slash(url)
 
     # Dictionaries holding information for each book
-    entries = dict()
-    updated = dict()
-    titles = dict()
-    authors = dict()
-    contents = dict()
+    entries = {}
 
     # Explore the directory looking for book files
     for f in sorted(directory.iterdir()):
@@ -239,26 +206,14 @@ def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> d
 
             # New book? Add an entry
             if stem not in entries:
-                entries[stem] = {
-                    NAME: "entry",
-                    CHILDREN: [text_item("id", url + quote(stem))],
-                }
-                updated[stem] = ""
-                titles[stem] = stem
-                authors[stem] = "Unknown"
-                contents[stem] = ""
+                entries[stem] = Entry(url, stem)
+            entry = entries[stem]
 
             # Add this file as a link under the appropriate book
-            entries[stem][CHILDREN].append(
-                {
-                    NAME: "link",
-                    "href": url + quote(f.name),
-                }
-                | attributes
-            )
+            entry.links.append(Link(url + quote(f.name), attributes))
 
             # Keep the latest modified time for this book
-            updated[stem] = max(updated[stem], timestamp(f))
+            entry.updated = max(entry.updated, timestamp(f))
 
             # Extract book metadata from the file if possible
             if f.name.lower().endswith(".pdf"):
@@ -266,51 +221,34 @@ def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> d
             elif f.name.lower().endswith(".epub"):
                 meta = get_epub_metadata(f.resolve())
             else:
-                meta = dict()
-            if "title" in meta:
-                titles[stem] = meta["title"]
-            if "author" in meta:
-                authors[stem] = meta["author"]
-            if "content" in meta:
-                contents[stem] = meta["content"]
+                meta = {}
 
-    # Put the final metadata into each book entry
-    for stem in updated:
-        entries[stem][CHILDREN].insert(1, text_item("updated", updated[stem]))
-    for stem in titles:
-        entries[stem][CHILDREN].insert(2, text_item("title", titles[stem]))
-    for stem in authors:
-        entries[stem][CHILDREN].insert(
-            3, {NAME: "author", CHILDREN: [text_item("name", authors[stem])]}
-        )
-    for stem in contents:
-        entries[stem][CHILDREN].insert(
-            4,
-            {NAME: "content", "type": "text", CHILDREN: [filter_html(contents[stem])]},
-        )
+            # Insert the metadata into the entry
+            if "title" in meta:
+                entry.title = meta["title"]
+            if "author" in meta:
+                entry.author_names = [meta["author"]]
+            if "content" in meta:
+                entry.content = filter_html(meta["content"])
 
     # Add metadata for the whole feed
-    children = [
-        text_item("title", feed_title),
-        text_item("id", url + FEED_FILENAME),
-        text_item("updated", timestamp_now()),
-        {NAME: "author", CHILDREN: [text_item("name", feed_author)]},
-        {NAME: "link", "rel": "self", "type": "application/atom+xml", "href": url},
-    ] + list(
-        entries.values()
-    )  # add the book entries
-    return {
-        NAME: "{http://www.w3.org/2005/Atom}feed",
-        CHILDREN: children,
-    }
+    feed = Feed(
+        feed_id=url + FEED_FILENAME,
+        updated=timestamp_now(),
+        title=feed_title,
+        author_names=[feed_author],
+        url=url,
+        entries=list(entries.values()),
+    )
+    return feed
 
 
-def generate_xml(element: dict, outfile: Path) -> None:
+def generate_xml(feed: Feed, outfile: Path) -> None:
     ET.register_namespace("", "http://www.w3.org/2005/Atom")
     ET.register_namespace("opds", "http://opds-spec.org/2010/catalog")
     ET.register_namespace("dcterms", "http://purl.org/dc/terms/")
 
-    root = dict_to_xml(element)
+    root = feed.to_xml_element()
 
     # <?xml-stylesheet type="text/xsl" href="style.xsl"?>
     xslt_line = f"""<?xml-stylesheet type="text/xsl" href="{STYLE_FILENAME}"?>"""
@@ -320,7 +258,6 @@ def generate_xml(element: dict, outfile: Path) -> None:
     buffer = io.BytesIO()
     tree.write(buffer, encoding="UTF-8", xml_declaration=True)
     lines = buffer.getvalue().decode("UTF-8").splitlines()
-    print(lines)
     lines.insert(1, xslt_line)
     with outfile.open("w") as f:
         f.write("\n".join(lines))
