@@ -1,4 +1,5 @@
 import argparse
+import io
 import os
 import xml.etree.ElementTree as ET
 
@@ -6,7 +7,6 @@ from importlib.resources.abc import Traversable
 from datetime import datetime, UTC
 from html.parser import HTMLParser
 from importlib import resources
-from lxml import etree
 from pathlib import Path
 from pypdf import PdfReader
 from urllib.parse import quote, urlparse
@@ -91,11 +91,10 @@ FORMATS[".jpeg"] = FORMATS[".jpg"]
 FORMATS[""] = {"type": "unknown"}
 
 
-def dict_to_xml(d: dict) -> etree.Element:
+def dict_to_xml(d: dict) -> ET.Element:
     """Convert the dict we built up into the final xml document."""
-    nsmap = d[NAMESPACE] if NAMESPACE in d else {}
     attribs = {k: str(v) for k, v in d.items() if k not in [NAME, CHILDREN, NAMESPACE]}
-    element = etree.Element(d[NAME], attrib=attribs, nsmap=nsmap)
+    element = ET.Element(d[NAME], attrib=attribs)
     if CHILDREN in d:
         for child in d[CHILDREN]:
             if type(child) is dict:
@@ -301,27 +300,30 @@ def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> d
         entries.values()
     )  # add the book entries
     return {
-        NAME: "feed",
-        NAMESPACE: {
-            None: "http://www.w3.org/2005/Atom",
-            "opds": "http://opds-spec.org/2010/catalog",
-            "dcterms": "http://purl.org/dc/terms/",
-        },
+        NAME: "{http://www.w3.org/2005/Atom}feed",
         CHILDREN: children,
     }
 
 
-def generate_xml(tree: dict, outfile: Path) -> None:
-    root = dict_to_xml(tree)
-    tree = etree.ElementTree(root)
+def generate_xml(element: dict, outfile: Path) -> None:
+    ET.register_namespace("", "http://www.w3.org/2005/Atom")
+    ET.register_namespace("opds", "http://opds-spec.org/2010/catalog")
+    ET.register_namespace("dcterms", "http://purl.org/dc/terms/")
+
+    root = dict_to_xml(element)
 
     # <?xml-stylesheet type="text/xsl" href="style.xsl"?>
-    xslt_line = etree.ProcessingInstruction(
-        "xml-stylesheet", f'type="text/xsl" href="{STYLE_FILENAME}"'
-    )
-    tree.getroot().addprevious(xslt_line)
+    xslt_line = f"""<?xml-stylesheet type="text/xsl" href="{STYLE_FILENAME}"?>"""
 
-    tree.write(str(outfile), encoding="utf-8", xml_declaration=True, pretty_print=True)
+    tree = ET.ElementTree(root)
+    ET.indent(tree)
+    buffer = io.BytesIO()
+    tree.write(buffer, encoding="UTF-8", xml_declaration=True)
+    lines = buffer.getvalue().decode("UTF-8").splitlines()
+    print(lines)
+    lines.insert(1, xslt_line)
+    with outfile.open("w") as f:
+        f.write("\n".join(lines))
     print("Wrote file to", outfile)
 
 
@@ -329,21 +331,6 @@ def copy_file(source: Traversable, target: Path) -> None:
     content = source.read_bytes()
     target.write_bytes(content)
     print("Wrote file to", target)
-
-
-def test_xsl(directory: Path) -> str:
-    # Find files
-    feed_path = directory.joinpath(FEED_FILENAME)
-    xsl_path = directory.joinpath(STYLE_FILENAME)
-
-    # Parse files
-    xml = etree.parse(feed_path)
-    xsl = etree.parse(xsl_path)
-
-    # Construct html form
-    transform = etree.XSLT(xsl)
-    result = transform(xml)
-    return str(result)
 
 
 def main() -> None:
@@ -393,10 +380,6 @@ def main() -> None:
     # Copy xsl style file
     style_file = resources.files("quickopds").joinpath(STYLE_FILENAME)
     copy_file(style_file, directory_path.joinpath(STYLE_FILENAME))
-
-    # Test xsl transformation
-    html = test_xsl(directory_path)
-    print(f"xsl transform succeeded with {len(html)} characters")
 
 if __name__ == "__main__":
     main()

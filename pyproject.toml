@@ -7,7 +7,6 @@ authors = [
 description = "Configuration-free script that statically creates an OPDS feed for a directory containing ebooks."
 readme = "README.md"
 dependencies = [
-    "lxml~=6.0",
     "pypdf~=6.0",
 ]
 requires-python = ">=3.9"
