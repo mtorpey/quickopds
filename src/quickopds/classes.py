@@ -1,10 +1,10 @@
+import datetime as dt
+import urllib.parse
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from urllib.parse import quote
 
 
-def timestamp(time: datetime) -> str:
+def timestamp(time: dt.datetime) -> str:
     return time.isoformat().replace("+00:00", "Z")
 
 
@@ -19,15 +19,15 @@ class Link:
 
 class Entry:
     entry_id: str
-    updated: datetime
+    updated: dt.datetime
     title: str
     author_names: list[str]
     content: str
     links: list[Link]
 
     def __init__(self, url: str, stem: str) -> None:
-        self.entry_id = url + quote(stem)
-        self.updated = datetime.fromtimestamp(0, UTC)
+        self.entry_id = url + urllib.parse.quote(stem)
+        self.updated = dt.datetime.fromtimestamp(0, dt.UTC)
         self.title = stem
         self.author_names = ["Unknown"]
         self.content = ""
@@ -49,7 +49,7 @@ class Entry:
 @dataclass(kw_only=True)
 class Feed:
     feed_id: str
-    updated: datetime
+    updated: dt.datetime
     title: str
     author_names: list[str]
     url: str

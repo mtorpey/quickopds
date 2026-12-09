@@ -1,17 +1,16 @@
 import argparse
+import datetime as dt
+import html.parser
+import importlib
 import io
-import os
 import logging
+import urllib.parse
 import xml.etree.ElementTree as ET
-from datetime import UTC, datetime
-from html.parser import HTMLParser
-from importlib import resources
+import zipfile
 from importlib.resources.abc import Traversable
 from pathlib import Path
-from urllib.parse import quote, urlparse
-from zipfile import ZipFile
 
-from pypdf import PdfReader
+import pypdf
 
 from .classes import Entry, Feed, Link
 
@@ -102,17 +101,17 @@ def force_trailing_slash(path: str) -> str:
     return path
 
 
-def timestamp_now() -> datetime:
+def timestamp_now() -> dt.datetime:
     """Get the UTC ISO-8601 timestamp for the current time."""
-    return datetime.now(UTC).replace(microsecond=0)
+    return dt.datetime.now(dt.UTC).replace(microsecond=0)
 
 
-def timestamp(f: Path) -> datetime:
+def timestamp(f: Path) -> dt.datetime:
     """Get the UTC ISO-8601 timestamp for the given path's last update time."""
-    return datetime.fromtimestamp(f.stat().st_mtime, UTC)
+    return dt.datetime.fromtimestamp(f.stat().st_mtime, dt.UTC)
 
 
-class HTMLFilter(HTMLParser):
+class HTMLFilter(html.parser.HTMLParser):
     text = ""
 
     def handle_data(self, data: str) -> None:
@@ -130,7 +129,7 @@ def filter_html(text: str) -> str:
 
 def get_pdf_metadata(path: Path) -> dict[str, str]:
     """Get appropriate metadata from the pdf at the given filepath."""
-    reader = PdfReader(path)
+    reader = pypdf.PdfReader(path)
     info = reader.metadata
 
     if info is None:
@@ -148,7 +147,7 @@ def get_epub_metadata(path: Path) -> dict[str, str]:
     """Get appropriate metadata from the epub at the given filepath."""
     meta = {}
 
-    with ZipFile(path, "r") as z:
+    with zipfile.ZipFile(path, "r") as z:
         # Find the opf path
         container = ET.fromstring(z.read("META-INF/container.xml"))
         rootfile = container.find(
@@ -212,7 +211,7 @@ def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> F
             entry = entries[stem]
 
             # Add this file as a link under the appropriate book
-            entry.links.append(Link(url + quote(f.name), attributes))
+            entry.links.append(Link(url + urllib.parse.quote(f.name), attributes))
 
             # Keep the latest modified time for this book
             entry.updated = max(entry.updated, timestamp(f))
@@ -316,7 +315,7 @@ def main() -> None:
     generate_xml(tree_dict, feed_path)
 
     # Copy xsl style file
-    style_file = resources.files("quickopds").joinpath(STYLE_FILENAME)
+    style_file = importlib.resources.files("quickopds").joinpath(STYLE_FILENAME)
     copy_file(style_file, directory_path.joinpath(STYLE_FILENAME))
 
 
