@@ -155,12 +155,10 @@ def get_epub_metadata(path: Path) -> dict[str, str]:
         )
         assert rootfile is not None
         opf_path = rootfile.get("full-path")
-
-        # Parse the opf file
         assert opf_path is not None
-        opf_text = z.read(opf_path)
 
-        assert opf_text is not None
+        # Parse the file
+        opf_text = z.read(opf_path)
         opf = defusedxml.ElementTree.fromstring(opf_text)
 
         # OPF uses namespaces, so define them
@@ -277,6 +275,13 @@ def copy_file(source: Traversable, target: Path) -> None:
     logger.info("Wrote file to %s", target)
 
 
+class CliArgs(argparse.Namespace):
+    directory: Path
+    url: str
+    title: str
+    author: str
+
+
 def main() -> None:
     # Handle arguments
     parser = argparse.ArgumentParser(
@@ -288,29 +293,31 @@ def main() -> None:
         default=".",
         help="path to local directory containing ebooks (default current directory)",
         nargs="?",
-        type=force_trailing_slash,
+        type=Path,
     )
     parser.add_argument(
         "--url",
         default="https://example.com/ebooks",
         help="url where the feed will be hosted (default https://example.com/ebooks)",
-        type=force_trailing_slash,
+        type=str,
     )
     parser.add_argument(
         "--title",
         default="My ebook catalog",
         help="title for the feed (default 'My ebook catalog')",
+        type=str,
     )
     parser.add_argument(
         "--author",
         default="quickopds",
         help="named owner of the feed (default 'quickopds')",
+        type=str,
     )
-    args = parser.parse_args()
+    args = parser.parse_args(namespace=CliArgs())
 
     # Normalise paths
-    directory_path = Path(args.directory)
-    directory_url = args.url
+    directory_path = args.directory
+    directory_url = force_trailing_slash(args.url)
     feed_title = args.title
     feed_author = args.author
 

@@ -44,8 +44,13 @@ dev = [
 
 [tool.mypy]
 strict = true
-warn_return_any = true
 warn_unused_configs = true
+disallow_any_expr = true
+disallow_any_decorated = true
+disallow_any_explicit = true
+disallow_any_unimported = true
+warn_unreachable = true
+strict_equality_for_none = true
 
 [tool.ruff.lint]
 extend-select = ["ALL"]
