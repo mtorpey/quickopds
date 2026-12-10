@@ -28,7 +28,6 @@ NAMESPACE = "NAMESPACE"
 # URIs for the opds links
 ACQUISITION = "http://opds-spec.org/acquisition"
 IMAGE = "http://opds-spec.org/image"
-# TODO: /image/thumbnail
 
 # Attributes to go into each opds link, based on the filename ending
 FORMATS = {
@@ -119,7 +118,7 @@ class HTMLFilter(html.parser.HTMLParser):
 
 
 def filter_html(text: str) -> str:
-    """Given a string, attempt to sensibly remove html formatting and return plain text."""
+    """Attempt to sensibly remove html formatting and return plain text."""
     if "<" in text or "&lt;" in text:
         f = HTMLFilter()
         f.feed(text)
@@ -151,7 +150,7 @@ def get_epub_metadata(path: Path) -> dict[str, str]:
         # Find the opf path
         container = ET.fromstring(z.read("META-INF/container.xml"))
         rootfile = container.find(
-            ".//{urn:oasis:names:tc:opendocument:xmlns:container}rootfile"
+            ".//{urn:oasis:names:tc:opendocument:xmlns:container}rootfile",
         )
         assert rootfile is not None
         opf_path = rootfile.get("full-path")
@@ -164,7 +163,7 @@ def get_epub_metadata(path: Path) -> dict[str, str]:
         opf = ET.fromstring(opf_text)
 
         # OPF uses namespaces, so define them
-        NS = {
+        namespaces = {
             "dc": "http://purl.org/dc/elements/1.1/",
             "opf": "http://www.idpf.org/2007/opf",
         }
@@ -175,15 +174,37 @@ def get_epub_metadata(path: Path) -> dict[str, str]:
             ("creator", "author"),
             ("description", "content"),
         ]:
-            el = opf.find(f".//dc:{key}", namespaces=NS)
+            el = opf.find(f".//dc:{key}", namespaces=namespaces)
             if el is not None and el.text:
                 meta[tag] = el.text.strip()
 
     return meta
 
 
+def add_metadata_from_file(entry: Entry, path: Path) -> None:
+    # Keep the latest modified time for this book
+    entry.updated = max(entry.updated, timestamp(path))
+
+    # Extract book metadata from the file if possible
+    name = path.name.lower()
+    if name.endswith(".pdf"):
+        meta = get_pdf_metadata(path)
+    elif name.endswith(".epub"):
+        meta = get_epub_metadata(path)
+    else:
+        meta = {}
+
+    # Insert the metadata into the entry
+    if "title" in meta:
+        entry.title = meta["title"]
+    if "author" in meta:
+        entry.author_names = [meta["author"]]
+    if "content" in meta:
+        entry.content = filter_html(meta["content"])
+
+
 def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> Feed:
-    """Look through the given directory and return a dict representing an opds feed for its contents."""
+    """Return an opds feed object for this directory's contents."""
     # Normalise url
     url = force_trailing_slash(url)
 
@@ -191,46 +212,31 @@ def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> F
     entries = {}
 
     # Explore the directory looking for book files
-    for f in sorted(directory.iterdir()):
-        if f.is_file():
-            # Get the attributes for this file type
-            for ending, attributes in FORMATS.items():
-                if f.name.endswith(ending):
-                    # Files apply to the same book if they have the same stem
-                    stem = f.name[: -len(ending)]
-                    break
+    for path in sorted(path for path in directory.iterdir() if path.is_file()):
+        path.resolve()
 
-            # Skip if not a recognised file
-            if ending == "":
-                logger.info("Ignored file %s", f.name)
-                continue
+        # Get the attributes for this file type
+        for ending, attr in FORMATS.items():
+            if path.name.endswith(ending):
+                # Files apply to the same book if they have the same stem
+                stem = path.name[: -len(ending)]
+                attributes = attr
+                break
 
-            # New book? Add an entry
-            if stem not in entries:
-                entries[stem] = Entry(url, stem)
-            entry = entries[stem]
+        # Skip if not a recognised file
+        if ending == "":
+            logger.info("Ignored file %s", path.name)
+            continue
 
-            # Add this file as a link under the appropriate book
-            entry.links.append(Link(url + urllib.parse.quote(f.name), attributes))
+        # New book? Add an entry
+        if stem not in entries:
+            entries[stem] = Entry(url, stem)
+        entry = entries[stem]
 
-            # Keep the latest modified time for this book
-            entry.updated = max(entry.updated, timestamp(f))
+        # Add this file as a link under the appropriate book
+        entry.links.append(Link(url + urllib.parse.quote(path.name), attributes))
 
-            # Extract book metadata from the file if possible
-            if f.name.lower().endswith(".pdf"):
-                meta = get_pdf_metadata(f.resolve())
-            elif f.name.lower().endswith(".epub"):
-                meta = get_epub_metadata(f.resolve())
-            else:
-                meta = {}
-
-            # Insert the metadata into the entry
-            if "title" in meta:
-                entry.title = meta["title"]
-            if "author" in meta:
-                entry.author_names = [meta["author"]]
-            if "content" in meta:
-                entry.content = filter_html(meta["content"])
+        add_metadata_from_file(entry, path)
 
     # Add metadata for the whole feed
     return Feed(
@@ -279,7 +285,7 @@ def main() -> None:
     parser.add_argument(
         "directory",
         default=".",
-        help="path to the local directory containing the ebooks (default current working directory)",
+        help="path to local directory containing ebooks (default current directory)",
         nargs="?",
         type=force_trailing_slash,
     )

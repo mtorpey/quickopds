@@ -37,9 +37,23 @@ include = ["src/quickopds/style.xsl"]
 dev = [
     "lxml-stubs>=0.5.1",
     "mypy>=1.19.1",
+    "ruff>=0.17.6",
 ]
 
 [tool.mypy]
 strict = true
 warn_return_any = true
 warn_unused_configs = true
+
+[tool.ruff.lint]
+extend-select = ["ALL"]
+ignore = [
+    "CPY001", # Missing copyright notice
+    "D1",     # Missing docstrings
+    "S101",   # Use of assert
+    "TD002",  # Missing author in TODO
+    "TD003",  # Missing issue link in TODO
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
