@@ -10,6 +10,7 @@ import zipfile
 from importlib.resources.abc import Traversable
 from pathlib import Path
 
+import defusedxml.ElementTree
 import pypdf
 
 from .classes import Entry, Feed, Link
@@ -148,7 +149,7 @@ def get_epub_metadata(path: Path) -> dict[str, str]:
 
     with zipfile.ZipFile(path, "r") as z:
         # Find the opf path
-        container = ET.fromstring(z.read("META-INF/container.xml"))
+        container = defusedxml.ElementTree.fromstring(z.read("META-INF/container.xml"))
         rootfile = container.find(
             ".//{urn:oasis:names:tc:opendocument:xmlns:container}rootfile",
         )
@@ -160,7 +161,7 @@ def get_epub_metadata(path: Path) -> dict[str, str]:
         opf_text = z.read(opf_path)
 
         assert opf_text is not None
-        opf = ET.fromstring(opf_text)
+        opf = defusedxml.ElementTree.fromstring(opf_text)
 
         # OPF uses namespaces, so define them
         namespaces = {
