@@ -95,10 +95,10 @@ FORMATS[".jpeg"] = FORMATS[".jpg"]
 FORMATS[""] = {"type": "unknown"}
 
 
-def force_trailing_slash(path: str) -> str:
-    if not path.endswith("/"):
-        return path + "/"
-    return path
+def force_trailing_slash(url: str) -> str:
+    if not url.endswith("/"):
+        return url + "/"
+    return url
 
 
 def timestamp_now() -> dt.datetime:
@@ -204,9 +204,6 @@ def add_metadata_from_file(entry: Entry, path: Path) -> None:
 
 def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> Feed:
     """Return an opds feed object for this directory's contents."""
-    # Normalise url
-    url = force_trailing_slash(url)
-
     # Dictionaries holding information for each book
     entries = {}
 
