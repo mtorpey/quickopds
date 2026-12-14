@@ -7,10 +7,10 @@ authors = [
 description = "Configuration-free script that statically creates an OPDS feed for a directory containing ebooks."
 readme = "README.md"
 dependencies = [
-    "defusedxml>=0.7.1",
-    "pypdf~=6.0",
+    "defusedxml>=0.7",
+    "pypdf>=6",
 ]
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
@@ -27,7 +27,7 @@ Issues = "https://github.com/mtorpey/quickopds/issues"
 quickopds = "quickopds:main"
 
 [build-system]
-requires = ["hatchling >= 1.26"]
+requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
@@ -36,10 +36,9 @@ include = ["src/quickopds/style.xsl"]
 
 [dependency-groups]
 dev = [
-    "lxml-stubs>=0.5.1",
-    "mypy>=1.19.1",
-    "ruff>=0.17.6",
-    "types-defusedxml>=0.7.0.20250822",
+    "mypy>=1.19",
+    "ruff>=0.17",
+    "types-defusedxml>=0.7",
 ]
 
 [tool.mypy]
