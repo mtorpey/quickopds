@@ -7,7 +7,7 @@ complete OPDS feed file and style file to that directory.
 import argparse
 import datetime as dt
 import html.parser
-import importlib
+import importlib.resources
 import io
 import logging
 import urllib.parse
