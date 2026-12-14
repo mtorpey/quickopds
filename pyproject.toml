@@ -53,10 +53,13 @@ warn_unreachable = true
 strict_equality_for_none = true
 
 [tool.ruff.lint]
-extend-select = ["ALL"]
+extend-select = [
+    "ALL",
+    "D401",   # Docstring summary must be imperative
+    "D404",   # Docstrings must not start with "This"
+]
 ignore = [
     "CPY001", # Missing copyright notice
-    "D1",     # Missing docstrings
     "S101",   # Use of assert
     "TD002",  # Missing author in TODO
     "TD003",  # Missing issue link in TODO

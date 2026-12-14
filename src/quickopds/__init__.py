@@ -1,3 +1,9 @@
+"""Main module for generating an OPDS feed from a directory containing ebooks.
+
+The entry point is the main function, which parses command-line argument and outputs a
+complete OPDS feed file and style file to that directory.
+"""
+
 import argparse
 import datetime as dt
 import html.parser
@@ -96,30 +102,31 @@ FORMATS[""] = {"type": "unknown"}
 
 
 def force_trailing_slash(url: str) -> str:
+    """Return the given URL with a trailing slash appended if missing."""
     if not url.endswith("/"):
         return url + "/"
     return url
 
 
 def timestamp_now() -> dt.datetime:
-    """Get the UTC ISO-8601 timestamp for the current time."""
+    """Return the current time in UTC."""
     return dt.datetime.now(dt.UTC).replace(microsecond=0)
 
 
 def timestamp(f: Path) -> dt.datetime:
-    """Get the UTC ISO-8601 timestamp for the given path's last update time."""
+    """Return the given path's last update time in UTC."""
     return dt.datetime.fromtimestamp(f.stat().st_mtime, dt.UTC)
-
-
-class HTMLFilter(html.parser.HTMLParser):
-    text = ""
-
-    def handle_data(self, data: str) -> None:
-        self.text += data
 
 
 def filter_html(text: str) -> str:
     """Attempt to sensibly remove html formatting and return plain text."""
+
+    class HTMLFilter(html.parser.HTMLParser):
+        text = ""
+
+        def handle_data(self, data: str) -> None:
+            self.text += data
+
     if "<" in text or "&lt;" in text:
         f = HTMLFilter()
         f.feed(text)
@@ -181,6 +188,10 @@ def get_epub_metadata(path: Path) -> dict[str, str]:
 
 
 def add_metadata_from_file(entry: Entry, path: Path) -> None:
+    """Extract metadata from the given path and insert it into the given entry object.
+
+    This attempts to extract a few important pieces of metadata, and ignores the rest.
+    """
     # Keep the latest modified time for this book
     entry.updated = max(entry.updated, timestamp(path))
 
@@ -203,7 +214,7 @@ def add_metadata_from_file(entry: Entry, path: Path) -> None:
 
 
 def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> Feed:
-    """Return an opds feed object for this directory's contents."""
+    """Return an OPDS feed object for this directory's contents."""
     # Dictionaries holding information for each book
     entries = {}
 
@@ -240,12 +251,18 @@ def make_tree(directory: Path, url: str, feed_title: str, feed_author: str) -> F
         updated=timestamp_now(),
         title=feed_title,
         author_names=[feed_author],
-        url=url,
+        base_url=url,
         entries=list(entries.values()),
     )
 
 
 def generate_xml(feed: Feed, outfile: Path) -> None:
+    """Render feed as an XML document at the location given by outfile.
+
+    The feed will be the root element of the document. There will also be appropriate
+    headers including a reference to the xsl file that allows the feed to be rendered as
+    HTML.
+    """
     ET.register_namespace("", "http://www.w3.org/2005/Atom")
     ET.register_namespace("opds", "http://opds-spec.org/2010/catalog")
     ET.register_namespace("dcterms", "http://purl.org/dc/terms/")
@@ -267,12 +284,22 @@ def generate_xml(feed: Feed, outfile: Path) -> None:
 
 
 def copy_file(source: Traversable, target: Path) -> None:
+    """Copy the source file to the target location."""
     content = source.read_bytes()
     target.write_bytes(content)
     logger.info("Wrote file to %s", target)
 
 
 class CliArgs(argparse.Namespace):
+    """Command line arguments that are expected in calls to the quickopds function.
+
+    Arguments:
+        directory: path to local directory containing ebooks (default current directory)
+        url: url where the feed will be hosted (default https://example.com/ebooks)
+        title: title for the feed (default 'My ebook catalog')
+        author: named owner of the feed (default 'quickopds')
+    """
+
     directory: Path
     url: str
     title: str
@@ -280,6 +307,11 @@ class CliArgs(argparse.Namespace):
 
 
 def main() -> None:
+    """Run the quickopds program.
+
+    This function is the main entry point to quickopds. It parses command-line arguments
+    and outputs a complete OPDS feed file and style file to that directory.
+    """
     # Handle arguments
     parser = argparse.ArgumentParser(
         prog="quickopds",
